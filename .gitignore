@@ -1,0 +1,42 @@
+# Entornos virtuales
+.venv/
+venv/
+ENV/
+env/
+
+# Caché y compilados de Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+build/
+dist/
+*.spec
+
+# Tests y cobertura
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Datos masivos de audio y vídeo (no subir GBs de conciertos a GitHub)
+data/
+output/
+uploads/
+
+# Archivos multimedia temporales de pruebas en la raíz
+test_copy.mp4
+test_h264.mp4
+test_img6435_universal.mp4
+*.npy
+*.part
+*.jpg
+*.jpeg
+
+# Archivos de logs y temporales
+*.log
+*.tmp
+
+# IDEs
+.vscode/
+.idea/
+*.swp

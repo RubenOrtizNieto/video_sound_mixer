@@ -1,0 +1,527 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Artifis — Sincronizador de Vídeo y Audio</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎬</text></svg>">
+</head>
+<body>
+  <div class="app-container">
+    <!-- Header -->
+    <header class="app-header">
+      <div class="brand">
+        <div class="logo-badge">⚡</div>
+        <div class="brand-text">
+          <h1>Artifis <span class="accent">Sync Studio</span></h1>
+          <p class="tagline">Sincronización milimétrica, mezcla y conversión de vídeos a MP4 estándar</p>
+        </div>
+      </div>
+      <div class="header-status">
+        <div class="status-pill" id="ffmpegStatus">
+          <span class="status-dot"></span> FFmpeg: Verificando...
+        </div>
+        <button class="btn-ghost btn-sm" id="btnOpenGuide" title="Manual de usuario, parámetros y solución de problemas">
+          📖 Guía y Manual
+        </button>
+        <button class="btn-ghost btn-sm" id="btnRefreshRuns" title="Ver ejecuciones anteriores">
+          📁 Historial
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Grid -->
+    <main class="main-grid">
+      <!-- Columna Izquierda: Configuración de Entrada -->
+      <section class="card config-card">
+        <div class="card-header">
+          <div class="step-badge">1</div>
+          <h2>Selección de Medios</h2>
+        </div>
+
+        <!-- Selector de Modo: Carpeta local vs Subida -->
+        <div class="mode-toggle">
+          <button class="mode-btn active" id="btnModeLocal" data-mode="local_folder">
+            📂 Carpeta Local (Rápido)
+          </button>
+          <button class="mode-btn" id="btnModeUpload" data-mode="uploaded_files">
+            ☁️ Subir Archivos
+          </button>
+        </div>
+
+        <!-- Modo 1: Carpeta Local -->
+        <div class="mode-panel active" id="panelLocal">
+          <div class="form-group">
+            <label for="localFolderPath">Ruta de carpeta en disco:</label>
+            <div class="input-with-button">
+              <input type="text" id="localFolderPath" value="data/raw" placeholder="p. ej. data/raw o C:/MisConciertos/...">
+              <button class="btn-secondary" id="btnBrowseFolder">Escanear</button>
+            </div>
+            <span class="help-text">Ideal para archivos pesados. No requiere esperar a que se suban por el navegador.</span>
+          </div>
+
+          <div class="scan-summary hidden" id="scanSummary">
+            <div class="detected-box">
+              <span class="icon">🎙️</span>
+              <div class="detected-info">
+                <strong>Audio maestro de mesa:</strong>
+                <span id="detectedMasterName">Buscando...</span>
+                <span class="badge badge-info" id="detectedMasterDuration">-</span>
+              </div>
+            </div>
+            <div class="detected-box">
+              <span class="icon">📹</span>
+              <div class="detected-info">
+                <strong>Clips de vídeo detectados:</strong>
+                <span id="detectedVideosCount">0 vídeos</span>
+                <button class="btn-link" id="btnToggleClipList">Ver/seleccionar clips</button>
+              </div>
+            </div>
+
+            <div class="clip-selector-drawer hidden" id="clipSelectorDrawer">
+              <div class="drawer-header">
+                <span>Seleccionar clips:</span>
+                <button class="btn-link" id="btnSelectAllClips">Marcar todos</button>
+              </div>
+              <div class="clip-checkbox-list" id="clipCheckboxList"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Modo 2: Subida Drag & Drop -->
+        <div class="mode-panel" id="panelUpload">
+          <div class="dropzone" id="dropzone">
+            <div class="dropzone-content">
+              <div class="drop-icon">📤</div>
+              <p><strong>Arrastra aquí tus vídeos y la pista de audio</strong></p>
+              <p class="dropzone-sub">o haz clic para seleccionar archivos</p>
+              <input type="file" id="fileInput" multiple accept="video/*,audio/*,.mov,.mp4,.wav,.flac,.m4a" class="hidden">
+            </div>
+          </div>
+
+          <div class="uploaded-files-list hidden" id="uploadedFilesList">
+            <div class="list-title">Archivos cargados (<span id="uploadCount">0</span>):</div>
+            <ul id="uploadFileListUl"></ul>
+          </div>
+        </div>
+
+        <hr class="divider">
+
+        <!-- Selector de Mezcla de Audio (Core Requirement) -->
+        <div class="card-header">
+          <div class="step-badge">2</div>
+          <h2>Reparto de Mezcla de Audio</h2>
+        </div>
+
+        <div class="mix-control-container">
+          <div class="mix-header">
+            <div class="mix-balance-label">
+              <span class="label-table">Mesa oficial: <strong id="lblTablePct">100%</strong></span>
+              <span class="label-camera">Cámara/Móvil: <strong id="lblCameraPct">0%</strong></span>
+            </div>
+            <span class="badge badge-primary" id="mixBadgeDesc">100% Mesa (Puro)</span>
+          </div>
+
+          <div class="slider-wrapper">
+            <input type="range" id="mixSlider" min="0" max="100" value="100" step="1">
+            <div class="slider-track-visual">
+              <div class="track-mesa" id="trackMesa" style="width: 100%;"></div>
+              <div class="track-camara" id="trackCamara" style="width: 0%;"></div>
+            </div>
+          </div>
+
+          <div class="quick-presets">
+            <span class="preset-title">Preajustes rápidos:</span>
+            <button class="btn-chip active" data-val="100">100% Mesa (Por defecto)</button>
+            <button class="btn-chip" data-val="85">85% Mesa / 15% Ambiente</button>
+            <button class="btn-chip" data-val="70">70% Mesa / 30% Ambiente</button>
+            <button class="btn-chip" data-val="50">50% / 50% Equilibrado</button>
+            <button class="btn-chip" data-val="0">0% Mesa (Original)</button>
+          </div>
+
+          <p class="mix-explanation" id="mixExplanation">
+            Por defecto, el audio maestro de mesa reemplazará el 100% del audio del vídeo con máxima calidad y rango dinámico normalizado a -1 dBFS.
+          </p>
+        </div>
+
+        <hr class="divider">
+
+        <!-- Opciones de Codificación -->
+        <div class="card-header">
+          <div class="step-badge">3</div>
+          <h2>Conversión a MP4 Estándar</h2>
+        </div>
+
+        <div class="codec-settings">
+          <div class="form-group-inline">
+            <label for="selVCodec">Códec de Vídeo:</label>
+            <select id="selVCodec">
+              <option value="h264" selected>H.264 Universal (Recomendado: convierte HEVC a MP4 estándar compatible)</option>
+              <option value="copy">Copia Directa (Ultrarrápido, si ya es MP4 H.264 compatible)</option>
+            </select>
+          </div>
+          <div class="form-group-inline">
+            <label for="txtCustomOutput">Nombre de carpeta (opcional):</label>
+            <input type="text" id="txtCustomOutput" placeholder="sync_YYYYMMDD_HHMMSS (Automático)">
+          </div>
+        </div>
+
+        <!-- Botón de Ejecución -->
+        <button class="btn-primary btn-block btn-lg" id="btnStartSync">
+          <span class="btn-icon">▶</span> Sincronizar y Generar Vídeos
+        </button>
+      </section>
+
+      <!-- Columna Derecha: Progreso y Resultados -->
+      <section class="card results-card">
+        <div class="card-header">
+          <div class="step-badge">4</div>
+          <h2>Estado, Progreso y Resultados</h2>
+        </div>
+
+        <!-- Estado de Progreso -->
+        <div class="progress-panel" id="progressPanel">
+          <div class="progress-meta">
+            <span class="current-phase" id="lblPhase">Listo para iniciar</span>
+            <span class="progress-number" id="lblProgressPct">0%</span>
+          </div>
+          <div class="progress-bar-container">
+            <div class="progress-bar-fill" id="progressBarFill" style="width: 0%;"></div>
+          </div>
+          <div class="current-action" id="lblCurrentAction">Configura los medios y pulsa "Sincronizar y Generar Vídeos".</div>
+        </div>
+
+        <!-- Consola de Logs Desplegable -->
+        <div class="terminal-container">
+          <div class="terminal-header">
+            <span>Terminal de Registro en Vivo</span>
+            <button class="btn-ghost btn-xs" id="btnClearLogs">Limpiar</button>
+          </div>
+          <div class="terminal-body" id="terminalLogs">
+            <div class="log-line text-muted">Esperando inicio de sincronización...</div>
+          </div>
+        </div>
+
+        <!-- Resultados Finales -->
+        <div class="results-container hidden" id="resultsContainer">
+          <div class="summary-cards">
+            <div class="metric-card">
+              <span class="metric-title">Vídeos Procesados</span>
+              <span class="metric-value" id="valTotalClips">0</span>
+            </div>
+            <div class="metric-card success">
+              <span class="metric-title">Sincronizados OK</span>
+              <span class="metric-value" id="valSyncedClips">0</span>
+            </div>
+            <div class="metric-card info">
+              <span class="metric-title">Mezcla Aplicada</span>
+              <span class="metric-value" id="valMixApplied">100% Mesa</span>
+            </div>
+          </div>
+
+          <div class="output-folder-banner">
+            <div class="folder-path-display">
+              <span class="folder-icon">📂</span>
+              <span class="folder-path-text" id="txtOutputFolder">output/sync_...</span>
+            </div>
+            <button class="btn-secondary btn-sm" id="btnOpenOutputFolder">Abrir en Explorador</button>
+          </div>
+
+          <div class="videos-table-wrapper">
+            <h3>Vídeos Generados (MP4 Estándar)</h3>
+            <table class="videos-table">
+              <thead>
+                <tr>
+                  <th>Clip</th>
+                  <th>Estado</th>
+                  <th>Inicio Maestro</th>
+                  <th>Calidad (PSR)</th>
+                  <th>Tamaño</th>
+                  <th>Acción</th>
+                </tr>
+              </thead>
+              <tbody id="videosTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Modal de Previsualización de Vídeo -->
+    <div class="modal hidden" id="videoModal">
+      <div class="modal-backdrop" id="modalBackdrop"></div>
+      <div class="modal-card">
+        <div class="modal-header">
+          <h3 id="modalVideoTitle">Previsualización de Vídeo Sincronizado</h3>
+          <button class="btn-close" id="btnCloseModal">✕</button>
+        </div>
+        <div class="modal-body">
+          <video id="modalVideoPlayer" controls autoplay playsinline></video>
+          <div class="video-meta-bar" id="modalVideoMeta"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Modal de Historial de Ejecuciones -->
+    <div class="modal hidden" id="historyModal">
+      <div class="modal-backdrop" id="historyModalBackdrop"></div>
+      <div class="modal-card modal-lg">
+        <div class="modal-header">
+          <h3>Historial de Directorios Generados con Timestamp</h3>
+          <button class="btn-close" id="btnCloseHistoryModal">✕</button>
+        </div>
+        <div class="modal-body">
+          <div id="historyList" class="history-list"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Modal de Guía Completa, Manual y Depuración -->
+    <div class="modal hidden" id="guideModal">
+      <div class="modal-backdrop" id="guideModalBackdrop"></div>
+      <div class="modal-card modal-xl">
+        <div class="modal-header">
+          <div class="guide-header-title">
+            <span class="icon">📖</span>
+            <h3>Manual de Usuario, Guía Técnica y Diagnóstico de Artifis</h3>
+          </div>
+          <button class="btn-close" id="btnCloseGuideModal">✕</button>
+        </div>
+        <div class="modal-body guide-body-layout">
+          <!-- Navegación lateral de la guía -->
+          <nav class="guide-nav" id="guideNav">
+            <button class="guide-nav-btn active" data-target="guide-intro">1. Introducción y Conceptos</button>
+            <button class="guide-nav-btn" data-target="guide-steps">2. Guía Paso a Paso</button>
+            <button class="guide-nav-btn" data-target="guide-parameters">3. Mezcla y Parámetros</button>
+            <button class="guide-nav-btn" data-target="guide-troubleshooting">4. Depuración y Errores</button>
+            <button class="guide-nav-btn" data-target="guide-deployment">5. Despliegue y Ejecutable</button>
+          </nav>
+
+          <!-- Contenido de las secciones de la guía -->
+          <div class="guide-content" id="guideContent">
+            <!-- Sección 1: Introducción -->
+            <section class="guide-section active" id="guide-intro">
+              <h4>1. ¿Qué es Artifis y cómo funciona?</h4>
+              <p>
+                <strong>Artifis</strong> es un sistema de ingeniería acústica y procesado digital de señal (DSP) diseñado para 
+                sustituir de forma automatizada y con precisión milimétrica el audio capturado por teléfonos móviles o cámaras en conciertos y eventos por una 
+                <strong>grabación maestra continua de alta fidelidad</strong> (procedente de mesa de mezclas o grabadora multicanal dedicada).
+              </p>
+
+              <div class="callout callout-info">
+                <strong>¿Por qué no basta con alinear por metadatos o por reloj?</strong>
+                <p>Los relojes internos de los teléfonos móviles y las mesas de sonido no están sincronizados por código de tiempo (SMPTE/LTC) ni genlock. Además, sufren de <em>deriva de reloj</em> (clock drift) debida a variaciones térmicas en sus osciladores de cristal de cuarzo (típicamente entre 5 y 100 ppm, acumulando segundos de desfase). Artifis analiza la forma de onda acústica directamente para una alineación sub-muestra exacta.</p>
+              </div>
+
+              <h5>Formatos de entrada y salida compatibles</h5>
+              <table class="guide-table">
+                <thead>
+                  <tr>
+                    <th>Tipo</th>
+                    <th>Formatos de entrada soportados</th>
+                    <th>Formato de salida generado</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>Vídeo</strong></td>
+                    <td>HEVC / H.265 (HVOC de iPhone), H.264, MPEG-4, QuickTime MOV, MP4, MKV, AVI, archivos sin extensión de AirDrop.</td>
+                    <td><span class="badge badge-success">MP4 Estándar (H.264 + AAC)</span> compatible universalmente en PC, Mac, iOS, Android y web.</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Audio Maestro</strong></td>
+                    <td>WAV (PCM 16/24/32 bits, BWF con chunks bext), FLAC, MP3, M4A, ALAC, OGG.</td>
+                    <td>Audio mezclado AAC 320 kbps (o PCM/ALAC) normalizado a -1.0 dBFS con control de volumen anti-saturación.</td>
+                  </tr>
+                </tbody>
+              </table>
+            </section>
+
+            <!-- Sección 2: Guía Paso a Paso -->
+            <section class="guide-section" id="guide-steps">
+              <h4>2. Manual de Uso Paso a Paso</h4>
+
+              <div class="step-guide-card">
+                <div class="step-num">Paso 1</div>
+                <div class="step-body">
+                  <h5>Seleccionar los Medios</h5>
+                  <p>Existen dos formas de alimentar la herramienta:</p>
+                  <ul>
+                    <li><strong>Modo Carpeta Local (Recomendado):</strong> Si los archivos ya están en tu disco (por defecto en <code>data/raw</code>), pulsa "Escanear". El sistema leerá directamente los archivos sin gastar memoria RAM en subidas web. Puedes activar o desactivar clips concretos desde el desplegable "Ver/seleccionar clips".</li>
+                    <li><strong>Modo Subida (Drag & Drop):</strong> Arrastra tus archivos de vídeo y el archivo WAV de la mesa a la zona de subida. Se procesarán temporalmente en tu servidor local.</li>
+                  </ul>
+                </div>
+              </div>
+
+              <div class="step-guide-card">
+                <div class="step-num">Paso 2</div>
+                <div class="step-body">
+                  <h5>Ajustar el Reparto de la Mezcla de Audio</h5>
+                  <p>Mueve el deslizador horizontal entre <strong>0% y 100%</strong> de presencia de audio de mesa:</p>
+                  <ul>
+                    <li><code>100% Mesa (Predeterminado)</code>: Audio oficial cristalino. Cancela por completo el ruido del móvil.</li>
+                    <li><code>85% Mesa / 15% Cámara</code>: La opción idónea en conciertos en directo. Ofrece la pureza de la mesa añadiendo los aplausos y la atmósfera del público captada por el teléfono.</li>
+                    <li><code>50% / 50% Equilibrado</code>: Mezcla balanceada nivelada por potencia RMS.</li>
+                  </ul>
+                </div>
+              </div>
+
+              <div class="step-guide-card">
+                <div class="step-num">Paso 3</div>
+                <div class="step-body">
+                  <h5>Elegir Códec de Vídeo</h5>
+                  <p>
+                    Mantén seleccionado <strong>H.264 Universal</strong> si tus vídeos provienen de iPhone o están codificados en HEVC. Esto recodifica de manera ultrarrápida el vídeo al perfil compatible mundialmente con cualquier reproductor, evitando pantallas negras. Si sabes que todos tus vídeos ya son MP4 H.264 compatibles, puedes usar <em>Copia Directa</em>.
+                  </p>
+                </div>
+              </div>
+
+              <div class="step-guide-card">
+                <div class="step-num">Paso 4</div>
+                <div class="step-body">
+                  <h5>Lanzar y Supervisar</h5>
+                  <p>
+                    Pulsa <strong>"▶ Sincronizar y Generar Vídeos"</strong>. Podrás ver en la consola en tiempo real la correlación espectral, el desvío de reloj (drift) y el renderizado. Al finalizar, la interfaz te mostrará la tabla de resultados y un botón para reproducir al instante cada clip o abrir la carpeta generada en el explorador de archivos.
+                  </p>
+                </div>
+              </div>
+            </section>
+
+            <!-- Sección 3: Mezcla y Parámetros -->
+            <section class="guide-section" id="guide-parameters">
+              <h4>3. Explicación Técnica de Parámetros y Mezcla</h4>
+
+              <h5>Métrica PSR (Peak-to-Sidelobe Ratio)</h5>
+              <p>
+                El algoritmo de alineación calcula la correlación espectro-temporal gruesa (NCC en 16 bandas a 50 fps) y luego ejecuta una correlación de fase generalizada <strong>GCC-PHAT</strong> en la forma de onda con interpolación parabólica sub-muestra. El <strong>PSR</strong> mide la nitidez del pico respecto a los lóbulos laterales circundantes:
+              </p>
+              <ul>
+                <li><strong>PSR &ge; 12.0 (Excelente / Confianza Alta):</strong> Coincidencia matemática exacta y definitiva.</li>
+                <li><strong>7.0 &le; PSR &lt; 12.0 (Aceptable / Confianza Media):</strong> Buena coincidencia, posible presencia de ruido ambiental o pasaje instrumental tenue.</li>
+                <li><strong>PSR &lt; 7.0 (NO_MATCH):</strong> No se ha detectado coincidencia fiable con el audio maestro.</li>
+              </ul>
+
+              <h5>Métrica de Ratio (Desempate de Estribillos Musicales)</h5>
+              <p>
+                En directo, muchas canciones repiten el estribillo con acordes idénticos. El <strong>Ratio</strong> compara el PSR del mejor candidato frente al segundo mejor candidato. Si el Ratio es &lt; 1.3, el algoritmo marca <code>AMBIGUO</code> y utiliza el modelo de reloj de los metadatos de creación (QuickTime creationdate / creation_time) para confirmar cuál es la toma correcta.
+              </p>
+
+              <h5>Compensación de Deriva de Reloj (Clock Drift en ppm)</h5>
+              <p>
+                Se mide calculando el desfase al inicio y al final de cada clip. Si la deriva supera los 5 milisegundos acumulados, Artifis realiza un re-muestreo temporal lineal (resample) garantizando sincronización labial perfecta de principio a fin, incluso en tomas de más de 10 minutos.
+              </p>
+
+              <h5>Nivelación y Mezcla de Audio</h5>
+              <p>
+                Para la mezcla de audio, Artifis alinea los niveles RMS de ambas fuentes antes de sumarlas:
+                <br><code>salida = (P_mesa / 100) * maestro + (P_camara / 100) * móvil_RMS_escalado</code><br>
+                Tras la suma, se aplica una normalización a <strong>-1.0 dBFS</strong> con limitación de picos para evitar distorsión armónica por saturación digital.
+              </p>
+            </section>
+
+            <!-- Sección 4: Depuración y Errores -->
+            <section class="guide-section" id="guide-troubleshooting">
+              <h4>4. Diagnóstico, Depuración y Preguntas Frecuentes</h4>
+
+              <table class="guide-table">
+                <thead>
+                  <tr>
+                    <th>Estado / Alerta</th>
+                    <th>Causa habitual</th>
+                    <th>Acción recomendada</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><span class="badge badge-success">OK</span></td>
+                    <td>Sincronización impecable con PSR alto y sin ambigüedad.</td>
+                    <td>Ninguna acción necesaria. El vídeo se ha generado correctamente.</td>
+                  </tr>
+                  <tr>
+                    <td><span class="badge badge-warning">AMBIGUO</span></td>
+                    <td>Dos estribillos o partes de la canción sonaron casi idénticos en directo.</td>
+                    <td>Revisa la fecha/hora del archivo o escucha el vídeo generado para confirmar si corresponde a la primera o segunda vuelta del tema.</td>
+                  </tr>
+                  <tr>
+                    <td><span class="badge badge-info">REVISAR_PRIOR</span></td>
+                    <td>El audio estaba casi empatado y los metadatos de fecha/hora desempataron.</td>
+                    <td>Previsualiza el vídeo con el botón "▶ Ver Vídeo" para verificar la selección.</td>
+                  </tr>
+                  <tr>
+                    <td><span class="badge badge-warning">CONFIANZA_BAJA</span></td>
+                    <td>El móvil estaba muy lejos, el micrófono saturó por volumen excesivo o el pasaje es muy silencioso.</td>
+                    <td>Verifica si el audio coincide en la previsualización. Si coincide, puedes usarlo sin problema.</td>
+                  </tr>
+                  <tr>
+                    <td><span class="badge badge-danger">NO_MATCH</span></td>
+                    <td>El vídeo fue grabado antes de que empezara a grabar la mesa, después de que se apagara, o el audio del móvil está completamente ininteligible.</td>
+                    <td>Comprueba que el momento del vídeo forme parte de la pista WAV maestra.</td>
+                  </tr>
+                  <tr>
+                    <td><span class="badge badge-danger">SIN_AUDIO / ERROR_AUDIO</span></td>
+                    <td>El clip no tiene pista de audio incorporada o el archivo está dañado.</td>
+                    <td>Verifica que el archivo original se pueda reproducir en tu reproductor habitual.</td>
+                  </tr>
+                  <tr>
+                    <td><span class="badge badge-warning">COBERTURA_PARCIAL</span></td>
+                    <td>El clip de vídeo empezó antes o terminó después de la grabación de la mesa.</td>
+                    <td>Artifis rellena la parte no cubierta con el audio original del móvil fundido suavemente para que no haya huecos de silencio.</td>
+                  </tr>
+                </tbody>
+              </table>
+
+              <h5>¿Qué hacer si un vídeo de iPhone se reproduce con pantalla negra en Windows?</h5>
+              <p>
+                Los iPhone suelen grabar en formato HEVC con metadatos Dolby Vision HLG. Si se copia el flujo de vídeo sin recodificar (<em>copy</em>), muchos reproductores de Windows o navegadores web no tienen el decodificador de hardware adecuado.
+                <strong>Solución:</strong> Asegúrate de dejar seleccionada la opción predeterminada <strong>"H.264 Universal"</strong> en el selector de códec de Artifis.
+              </p>
+            </section>
+
+            <!-- Sección 5: Despliegue y Ejecutable -->
+            <section class="guide-section" id="guide-deployment">
+              <h4>5. Despliegue, Portabilidad y Lanzador de un Solo Clic</h4>
+              <p>
+                Artifis está configurado con <strong>rutas 100% relativas</strong> basadas en el directorio de la aplicación, lo que permite mover la carpeta a cualquier disco, memoria USB o ubicación sin romper las rutas.
+              </p>
+
+              <h5>Formas de iniciar la aplicación</h5>
+              <div class="callout callout-success">
+                <strong>Opción 1: Lanzador de un Clic para Windows (Recomendado)</strong>
+                <p>Haz doble clic en el archivo <code>Artifis.bat</code> o <code>Artifis.cmd</code> situado en la raíz del proyecto. Este lanzador automático:</p>
+                <ol>
+                  <li>Verifica si existe el entorno virtual <code>.venv</code>. Si no existe, lo crea automáticamente.</li>
+                  <li>Verifica e instala de forma desatendida las librerías necesarias de <code>requirements.txt</code>.</li>
+                  <li>Comprueba la disponibilidad de puertos (si el puerto 8000 está ocupado, conmuta automáticamente a 8001, etc.).</li>
+                  <li>Inicia el servidor local y abre directamente tu navegador web predeterminado.</li>
+                </ol>
+              </div>
+
+              <div class="callout callout-info">
+                <strong>Opción 2: Desde Terminal / PowerShell</strong>
+                <pre><code># En la raíz de Artifis:
+.\.venv\Scripts\python.exe app.py
+
+# O con opciones avanzadas de host y puerto:
+.\.venv\Scripts\python.exe app.py --port 8080 --no-browser</code></pre>
+              </div>
+
+              <div class="callout callout-warning">
+                <strong>Estructura del directorio de salida generado</strong>
+                <p>Cada vez que ejecutas una sincronización, Artifis crea un directorio con marca temporal: <code>output/sync_YYYYMMDD_HHMMSS/</code> que incluye:</p>
+                <ul>
+                  <li><code>mix_config.json</code>: Archivo con la configuración de mezcla exacta (porcentajes, ganancias, metadatos).</li>
+                  <li><code>sync_report.{json,csv,md}</code>: Informes legibles y en formato tabla para Excel/Sheets.</li>
+                  <li><code>*.mp4</code>: Todos los clips convertidos con el audio sincronizado.</li>
+                </ul>
+              </div>
+            </section>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
